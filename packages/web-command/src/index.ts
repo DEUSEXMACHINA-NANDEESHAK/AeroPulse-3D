@@ -37,7 +37,7 @@ import {
   SEPARATION_VERT_M,
   HIGH_RISE_ALT_M,
   Coord3D,
-} from "../../shared/src/index";
+} from "../../shared";
 import express from "express";
 import { createServer } from "http";
 import { WebSocketServer, WebSocket } from "ws";

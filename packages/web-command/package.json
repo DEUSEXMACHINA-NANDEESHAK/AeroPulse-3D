@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "description": "AeroPulse 3D backend relay + 5-drone simulator + Vite/React Three Fiber UI",
-  "main": "dist/web-command/src/index.js",
-  "types": "dist/web-command/src/index.d.ts",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc && cd src/ui && npm run build",
-    "start": "node dist/web-command/src/index.js",
+    "start": "node dist/index.js",
     "dev": "tsx src/index.ts"
   },
   "dependencies": {
