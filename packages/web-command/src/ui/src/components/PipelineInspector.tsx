@@ -12,11 +12,12 @@ const RULE_COLOR: Record<RuleTrigger, string> = {
   RELAY_DISPATCH: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
   CASCADE_HANDOFF: "bg-red-500/20 text-red-300 border-red-500/40",
   ALTITUDE_CLIMB: "bg-blue-500/20 text-blue-300 border-blue-500/40",
-
+  RAIN_CIRCLE: "bg-rose-500/20 text-rose-300 border-rose-500/40",
   WEATHER_REROUTE: "bg-purple-500/20 text-purple-300 border-purple-500/40",
   SEPARATION_HOLD: "bg-yellow-500/20 text-yellow-300 border-yellow-500/40",
   OPERATOR_OVERRIDE: "bg-sky-500/20 text-sky-300 border-sky-500/40",
   BATTERY_RESET: "bg-teal-500/20 text-teal-300 border-teal-500/40",
+  RESTRICTED_SWAY: "bg-gray-500/20 text-gray-300 border-gray-500/40",
 };
 
 export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ decisions, onClear }) => {
@@ -91,7 +92,7 @@ export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ decisions,
                     {new Date(d.timestamp).toLocaleTimeString()}
                   </span>
                   <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
-                    {d.kafka_meta.topic} [p{d.kafka_meta.partition}:@{d.kafka_meta.offset}]
+                    {d.kafka_meta?.topic ?? "N/A"} [p{d.kafka_meta?.partition ?? "?"}:@{d.kafka_meta?.offset ?? "?"}]
                   </span>
                   <span className="font-bold text-white">{d.drone_id}</span>
                   <span className="text-sky-300">{d.action}</span>

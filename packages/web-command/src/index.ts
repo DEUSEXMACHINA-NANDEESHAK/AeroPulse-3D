@@ -37,9 +37,6 @@ import {
   SEPARATION_VERT_M,
   HIGH_RISE_ALT_M,
   Coord3D,
-  RAIN_CORRIDOR_POSITIONS,
-  weatherRerouteWaypoints,
-  lineIntersectsCircle,
 } from "../../shared/src/index";
 import express from "express";
 import { createServer } from "http";
@@ -102,8 +99,13 @@ interface SimDrone {
   waypoints: Coord3D[];
   // Store delivery target before altitude climb
   delivery_target?: { x: number; y: number; z: number };
-  // Track if we've computed storm avoidance path
-  stormPathComputed: boolean;
+  // Circular motion state for WEATHER_CIRCLE — updated each frame
+  weatherCirclePhase: number;
+  // Cached circle center/radius from WEATHER_CIRCLE decision
+  weatherCircleCenter: { x: number; z: number };
+  weatherCircleRadius: number;
+  // Track if drone is currently in rain area
+  in_rain: boolean;
 }
 
 const drones = new Map<string, SimDrone>();
@@ -125,7 +127,10 @@ for (const id of DRONE_IDS) {
     last_telemetry: Date.now(),
     holding_until: 0,
     waypoints: [],
-    stormPathComputed: false,
+    weatherCirclePhase: 0,
+    weatherCircleCenter: { x: 0, z: 0 },
+    weatherCircleRadius: 0,
+    in_rain: false,
   });
 }
 
@@ -139,14 +144,6 @@ for (const [id, d] of drones) {
 // ---------------------------------------------------------------------------
 let rainActive = false;
 let stormCell: { id: string; center: { x: number; z: number }; radius: number; severity: "RAIN_HEAVY"; active: boolean } | null = null;
-
-function pickStormPosition(): { x: number; z: number; radius: number } {
-  // Pick a random corridor position (between districts, not inside sectors)
-  const corridors = RAIN_CORRIDOR_POSITIONS;
-  const pick = corridors[Math.floor(Math.random() * corridors.length)];
-  const radius = 240 + Math.floor(Math.random() * 100); // 240–340m radius
-  return { x: pick.x, z: pick.z, radius };
-}
 
 // ---------------------------------------------------------------------------
 // Helper: get current target (first waypoint or final target if no waypoints)
@@ -181,32 +178,7 @@ function moveDrone(drone: SimDrone, dt: number): void {
     return;
   }
 
-  // 3. Storm avoidance — reroute through arc if path crosses active storm
-  if (rainActive && stormCell && drone.waypoints.length > 0 && !drone.stormPathComputed) {
-    const target = drone.waypoints[0];
-    const margin = 1.3;
-    const effectiveRadius = stormCell.radius * margin;
-    const p1 = { x: drone.x, z: drone.z };
-    const p2 = { x: target.x, z: target.z };
-
-    if (lineIntersectsCircle(p1, p2, stormCell.center, effectiveRadius)) {
-      const arcWaypoints = weatherRerouteWaypoints(
-        { x: drone.x, y: drone.y, z: drone.z },
-        target,
-        stormCell,
-        10,
-      );
-      if (arcWaypoints.length > 0) {
-        // Insert arc waypoints at the front of the queue (before existing destination)
-        const remaining = drone.waypoints.slice(1);
-        drone.waypoints = [...arcWaypoints, ...remaining];
-        console.log(`[web-command] ${drone.drone_id} rerouting around storm — ${arcWaypoints.length} arc waypoints`);
-      }
-    }
-    drone.stormPathComputed = true;
-  }
-
-  // 4. Move toward current waypoint
+  // 3. Move toward current waypoint
   const target = drone.waypoints[0];
   const dx = target.x - drone.x;
   const dy = target.y - drone.y;
@@ -219,12 +191,16 @@ function moveDrone(drone: SimDrone, dt: number): void {
     drone.y = target.y;
     drone.z = target.z;
     drone.waypoints.shift();
-    drone.stormPathComputed = false; // allow re-check for next segment
 
     // Handle arrival at final destination (empty waypoints after shift)
     if (drone.waypoints.length === 0) {
       drone.vx = 0; drone.vy = 0; drone.vz = 0;
       drone.speed_mps = 0;
+      // Reset rain flag if drone was in rain
+      if (drone.in_rain) {
+        drone.in_rain = false;
+        console.log(`[web-command] ${drone.drone_id} exited rain area — resuming journey`);
+      }
       onDroneArrived(drone);
     }
     return;
@@ -292,7 +268,6 @@ function onDroneArrived(drone: SimDrone): void {
     drone.delivery_target = undefined;
     // Fly back to factory
     drone.waypoints = [{ x: FACTORY_ORIGIN.x, y: 80, z: FACTORY_ORIGIN.z }, { x: FACTORY_ORIGIN.x, y: 0, z: FACTORY_ORIGIN.z }];
-    drone.stormPathComputed = false;
     broadcast({ type: "DELIVERY_COMPLETE", drone_id: drone.drone_id, order_id: orderId, timestamp: Date.now() });
     return;
   }
@@ -316,7 +291,6 @@ function onDroneArrived(drone: SimDrone): void {
         { x: drone.delivery_target.x, y: HIGH_RISE_ALT_M, z: drone.delivery_target.z },
       ];
       drone.delivery_target = undefined;
-      drone.stormPathComputed = false;
     }
   }
 }
@@ -325,7 +299,6 @@ function forceSafeLanding(drone: SimDrone): void {
   drone.status = "SAFE_LANDING";
   // Land at current position (y=0)
   drone.waypoints = [{ x: drone.x, y: 0, z: drone.z }];
-  drone.stormPathComputed = false;
 }
 
 function tryDispatchRelay(landingDrone: SimDrone): void {
@@ -360,7 +333,6 @@ function tryDispatchRelay(landingDrone: SimDrone): void {
     { x: pickupX, y: 80, z: pickupZ },
     { x: destX, y: 80, z: destZ },
   ];
-  relay.stormPathComputed = false;
   relay.holding_until = 0;
   landingDrone.order_id = undefined;
   landingDrone.delivery_target = undefined;
@@ -381,19 +353,22 @@ function dispatchDrone(drone: SimDrone, zone: string, orderId: string): void {
     return;
   }
 
-  const isHighRise = sector.id === "AURORA-SPIRE";
+  const isHighRise = sector.id === "HIGH-RISE";
   drone.status = isHighRise ? "TAKEOFF" : "DELIVERING";
   drone.order_id = orderId;
   drone.target_zone = zone;
   drone.holding_until = 0;
-  drone.stormPathComputed = false;
 
   if (isHighRise) {
     // Store final destination, first climb to 145m
     drone.delivery_target = { x: sector.center.x, y: HIGH_RISE_ALT_M, z: sector.center.z };
-    drone.waypoints = [{ x: drone.x, y: HIGH_RISE_ALT_M, z: drone.z }]; // climb first
-    console.log(`[web-command] ${drone.drone_id} → AURORA-SPIRE (climb first to ${HIGH_RISE_ALT_M}m)`);
+    drone.waypoints = [
+      { x: drone.x, y: HIGH_RISE_ALT_M, z: drone.z }, // climb first
+      { x: sector.center.x, y: HIGH_RISE_ALT_M, z: sector.center.z }, // then fly to destination
+    ];
+    console.log(`[web-command] ${drone.drone_id} → HIGH-RISE (climb first to ${HIGH_RISE_ALT_M}m)`);
   } else {
+    // Non-high-rise: fly directly to sector at cruising altitude
     drone.waypoints = [{ x: sector.center.x, y: 80, z: sector.center.z }];
     console.log(`[web-command] ${drone.drone_id} dispatched to ${zone}: (${sector.center.x}, ${sector.center.z})`);
   }
@@ -456,6 +431,51 @@ async function consumeDecisions(): Promise<void> {
           const decision: EnrichedDecision = JSON.parse(raw);
           const drone = drones.get(decision.drone_id);
           if (drone) {
+            // Apply WEATHER_CIRCLE decision from transform — drone follows half-circle arc around rain
+            if (decision.action === "WEATHER_CIRCLE" && decision.waypoints?.[0] && !drone.in_rain) {
+              drone.holding_until = 0;
+              drone.in_rain = true;
+              // Save original destination (last waypoint before rain)
+              const originalDest = drone.waypoints.length > 0 ? drone.waypoints[drone.waypoints.length - 1] : null;
+              // Set waypoints to half-circle arc from transform
+              drone.waypoints = [...decision.waypoints];
+              // Append original destination after the arc so journey continues
+              if (originalDest) {
+                drone.waypoints.push(originalDest);
+              }
+              // Disable smooth circular motion — use waypoint-to-waypoint for the arc
+              drone.weatherCircleRadius = 0;
+              console.log(`[web-command] ${drone.drone_id} entering rain half-circle — ${decision.waypoints.length} arc waypoints + destination`);
+            } else if (decision.action === "WEATHER_CLEAR") {
+              // Clear rain waypoints — resume direct flight to target
+              drone.in_rain = false;
+              const targetZone = drone.target_zone ? SECTORS[drone.target_zone as keyof typeof SECTORS] : null;
+              if (targetZone) {
+                drone.waypoints = [{ x: targetZone.center.x, y: 80, z: targetZone.center.z }];
+              }
+            } else if (decision.action === "ORDER_ASSIGNED") {
+              // Dispatch drone for delivery — set waypoints from decision
+              const droneId = decision.drone_id;
+              const d = drones.get(droneId);
+              if (d && decision.waypoints?.[0]) {
+                d.status = "DELIVERING";
+                d.order_id = decision.reason?.replace("PLACE_ORDER_", "") || "ORD-UNKNOWN";
+                d.holding_until = 0;
+                d.waypoints = decision.waypoints;
+                console.log(`[web-command] ORDER_ASSIGNED → dispatched ${droneId} at (${decision.waypoints[0].x}, ${decision.waypoints[0].z}) order=${d.order_id}`);
+              } else if (d) {
+                // Fallback: if no waypoints, use target_zone
+                const zone = d.target_zone ? SECTORS[d.target_zone as keyof typeof SECTORS] : null;
+                if (zone) {
+                  d.status = "DELIVERING";
+                  d.order_id = decision.reason?.replace("PLACE_ORDER_", "") || "ORD-UNKNOWN";
+                  d.target_zone = zone.id;
+                  d.holding_until = 0;
+                  d.waypoints = [{ x: zone.center.x, y: 80, z: zone.center.z }];
+                  console.log(`[web-command] ORDER_ASSIGNED → fallback dispatch ${droneId} to ${zone.id}`);
+                }
+              }
+            }
             console.log(`[web-command] Kafka decision: ${decision.action} → ${decision.drone_id}`);
           }
           broadcast({ type: "DECISION", decision });
@@ -562,7 +582,7 @@ wss.on("connection", (ws) => {
   console.log(`[web-command] WS client connected (${clients.size} total)`);
 
   // Send full state on connect
-  ws.send(JSON.stringify({ type: "INIT", ...buildTelemetryPayload() }));
+  ws.send(JSON.stringify({ ...buildTelemetryPayload(), type: "INIT" }));
 
   ws.on("message", async (raw: Buffer) => {
     try {
@@ -624,7 +644,6 @@ function handleCommandLocally(cmd: CommandEvent): void {
         if (idle) {
           console.log(`[web-command] Preferred drone ${drone.drone_id} busy (${drone.status}) — using ${idle.drone_id}`);
           drone = idle;
-        } else {
           console.warn(`[web-command] No idle drones available for PLACE_ORDER`);
           return;
         }
@@ -640,7 +659,7 @@ function handleCommandLocally(cmd: CommandEvent): void {
         }
         drone = idle;
       }
-      const zone = (cmd.payload as any)?.zone as string || "SKYPORT-DELTA";
+      const zone = (cmd.payload as any)?.zone as string || "DISTRICT-2";
       const orderId = cmd.order_id || `ORD-${Math.floor(100 + Math.random() * 900)}`;
       dispatchDrone(drone, zone, orderId);
       broadcast({ type: "ORDER_PLACED", drone_id: drone.drone_id, order_id: orderId, zone, timestamp: Date.now() });
@@ -663,33 +682,21 @@ function handleCommandLocally(cmd: CommandEvent): void {
     case "TOGGLE_RAIN": {
       rainActive = !rainActive;
       if (rainActive) {
-        const pos = pickStormPosition();
+        // Fixed rain location between Factory (0,0) and District-2 (1200,0)
+        // Midpoint: (600, 0), radius 200
         stormCell = {
           id: "STORM-1",
-          center: { x: pos.x, z: pos.z },
-          radius: pos.radius,
+          center: { x: 600, z: 0 },
+          radius: 200,
           severity: "RAIN_HEAVY",
           active: true,
         };
-        console.log(`[web-command] ⛈ Rain activated in corridor at (${pos.x}, ${pos.z}) r=${pos.radius}m`);
-        // Reset storm path computed flag on all drones so they recalculate
-        for (const d of drones.values()) {
-          d.stormPathComputed = false;
-        }
+        // Include storm center in command payload for transform
+        cmd.payload = { ...cmd.payload, stormCenter: stormCell.center, stormRadius: stormCell.radius };
+        console.log(`[web-command] Rain activated between FACTORY and DISTRICT-2 at (${stormCell.center.x}, ${stormCell.center.z}) r=${stormCell.radius}m`);
       } else {
         stormCell = null;
-        console.log(`[web-command] ☀ Rain deactivated`);
-        // Clear storm-based waypoints (let drones re-route directly)
-        for (const d of drones.values()) {
-          d.stormPathComputed = false;
-          // If drone is in a holding pattern due to storm, clear it
-          if (d.status === "DELIVERING" || d.status === "RETURNING") {
-            const target = d.target_zone ? SECTORS[d.target_zone] : null;
-            if (target) {
-              d.waypoints = [{ x: target.center.x, y: 80, z: target.center.z }];
-            }
-          }
-        }
+        console.log(`[web-command] Rain deactivated`);
       }
       // Broadcast storm update immediately
       broadcast(buildTelemetryPayload());
@@ -702,7 +709,6 @@ function handleCommandLocally(cmd: CommandEvent): void {
       drone.order_id = undefined;
       drone.delivery_target = undefined;
       drone.holding_until = 0;
-      drone.stormPathComputed = false;
       drone.waypoints = [{ x: FACTORY_ORIGIN.x, y: 80, z: FACTORY_ORIGIN.z }, { x: FACTORY_ORIGIN.x, y: 0, z: FACTORY_ORIGIN.z }];
       console.log(`[web-command] ABORT: ${drone.drone_id} returning to factory`);
       break;
@@ -716,7 +722,6 @@ function handleCommandLocally(cmd: CommandEvent): void {
           d.order_id = undefined;
           d.delivery_target = undefined;
           d.holding_until = 0;
-          d.stormPathComputed = false;
           d.waypoints = [{ x: FACTORY_ORIGIN.x, y: 80, z: FACTORY_ORIGIN.z }, { x: FACTORY_ORIGIN.x, y: 0, z: FACTORY_ORIGIN.z }];
         }
       }
@@ -755,7 +760,6 @@ function handleCommandLocally(cmd: CommandEvent): void {
       targetDrone.order_id = cmd.order_id || drone.order_id;
       targetDrone.target_zone = drone.target_zone;
       targetDrone.holding_until = 0;
-      targetDrone.stormPathComputed = false;
       // Fly to where source drone is (pick up point) then to destination
       const destZone = drone.target_zone ? SECTORS[drone.target_zone] : null;
       targetDrone.waypoints = [
@@ -767,7 +771,6 @@ function handleCommandLocally(cmd: CommandEvent): void {
       drone.order_id = undefined;
       drone.delivery_target = undefined;
       drone.waypoints = [{ x: FACTORY_ORIGIN.x, y: 80, z: FACTORY_ORIGIN.z }, { x: FACTORY_ORIGIN.x, y: 0, z: FACTORY_ORIGIN.z }];
-      drone.stormPathComputed = false;
       console.log(`[web-command] REASSIGN: ${drone.drone_id} → ${targetDrone.drone_id} (order: ${targetDrone.order_id})`);
       break;
     }

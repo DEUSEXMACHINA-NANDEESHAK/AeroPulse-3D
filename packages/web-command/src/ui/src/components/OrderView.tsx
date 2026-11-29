@@ -24,25 +24,25 @@ const ZONE_PRESETS: {
   defaultDrone: DroneId;
 }[] = [
   {
-    id: "SKYPORT-DELTA",
-    label: "Skyport Delta",
-    subtitle: "Elevated aerial port — NE corridor",
-    batteryReq: "All drones eligible",
+    id: "DISTRICT-2",
+    label: "district-2",
+    subtitle: "Equidistant drop zone — all drones eligible",
+    batteryReq: "All drones",
     color: "#3b82f6",
     defaultDrone: "JACK",
   },
   {
-    id: "IRONCLAD-MESA",
-    label: "Ironclad Mesa",
-    subtitle: "Industrial southern district",
-    batteryReq: "≥ 30% battery",
+    id: "DISTRICT-1",
+    label: "district-1",
+    subtitle: "Equidistant drop zone — high battery required",
+    batteryReq: "≥ 80% battery",
     color: "#f59e0b",
     defaultDrone: "QUEEN",
   },
   {
-    id: "AURORA-SPIRE",
-    label: "Aurora Spire",
-    subtitle: "High-rise towers — NW (145m altitude)",
+    id: "HIGH-RISE",
+    label: "high rise apartment",
+    subtitle: "Skyscraper district — 145m altitude climb",
     batteryReq: "≥ 50% battery",
     color: "#8b5cf6",
     defaultDrone: "KING",
@@ -57,7 +57,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
   const [payloadType, setPayloadType] = useState<"Urgent Medical Kit" | "Express Parcel">(
     "Urgent Medical Kit",
   );
-  const [selectedZone, setSelectedZone] = useState<DeliveryZone>("SKYPORT-DELTA");
+  const [selectedZone, setSelectedZone] = useState<DeliveryZone>("DISTRICT-2");
   const [selectedDrone, setSelectedDrone] = useState<DroneId>("JACK");
 
   const zoneSector = SECTORS[selectedZone];

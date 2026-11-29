@@ -245,7 +245,7 @@ function ruleAltitudeClimb(
   };
 }
 
-function ruleWeatherReroute(
+function ruleRainCircle(
   drone: DroneState,
   kafkaMeta: KafkaMeta,
 ): EnrichedDecision | null {
@@ -259,31 +259,42 @@ function ruleWeatherReroute(
     active: true,
   };
 
-  const destSector = drone.target_zone ? SECTORS[drone.target_zone as keyof typeof SECTORS] : undefined;
-  const target: Coord3D = destSector
-    ? { x: destSector.center.x, y: drone.y, z: destSector.center.z }
-    : { x: drone.x + 1000, y: drone.y, z: drone.z + 1000 };
+  const distFromCenter = Math.hypot(drone.x - storm.center.x, drone.z - storm.center.z);
 
-  const reroute = weatherRerouteWaypoint(
-    { x: drone.x, y: drone.y, z: drone.z },
-    target,
-    storm,
-  );
+  // Drone is inside the rain circle — compute circumference waypoints
+  if (distFromCenter < storm.radius) {
+    // Compute angle from storm center to drone position
+    const angle = Math.atan2(drone.z - storm.center.z, drone.x - storm.center.x);
 
-  if (!reroute) return null;
+    // Compute waypoints along HALF circumference (180° arc, 8 points)
+    // Drone enters at one point, follows half-circle, exits at opposite point
+    const waypoints: Coord3D[] = [];
+    const numPoints = 8;
+    const arcAngle = Math.PI; // 180 degrees
+    for (let i = 1; i <= numPoints; i++) {
+      const stepAngle = angle + (i * (arcAngle / numPoints));
+      waypoints.push({
+        x: storm.center.x + Math.cos(stepAngle) * storm.radius,
+        y: drone.y, // maintain current altitude while circling
+        z: storm.center.z + Math.sin(stepAngle) * storm.radius,
+      });
+    }
 
-  return {
-    event_type: "DECISION_UPDATE",
-    timestamp: nowIso(),
-    drone_id: drone.drone_id as DroneId,
-    action: "WEATHER_REROUTE",
-    reason: `RAIN_HEAVY_STORM_${storm.id}`,
-    transform_latency_ms: 0,
-    kafka_meta: kafkaMeta,
-    waypoints: [reroute],
-    alerts: [`WEATHER_REROUTE_${storm.id}`],
-    triggered_rules: ["WEATHER_REROUTE"],
-  };
+    return {
+      event_type: "DECISION_UPDATE",
+      timestamp: nowIso(),
+      drone_id: drone.drone_id as DroneId,
+      action: "WEATHER_CIRCLE",
+      reason: `RAIN_CIRCLE_${storm.id}`,
+      transform_latency_ms: 0,
+      kafka_meta: kafkaMeta,
+      waypoints: waypoints,
+      alerts: [`RAIN_CIRCLE_${storm.id}`],
+      triggered_rules: ["RAIN_CIRCLE"],
+    };
+  }
+
+  return null;
 }
 
 function ruleSeparationHold(
@@ -381,11 +392,10 @@ export function applyCommand(
     case "TOGGLE_RAIN": {
       rainActive = !rainActive;
       if (rainActive) {
-        // Use storm center from command payload if available, otherwise default
-        const sc = cmd.payload?.stormCenter as { x: number; z: number } | undefined;
-        const sr = cmd.payload?.stormRadius as number | undefined;
-        stormCenter = sc || { x: 100, z: -600 };
-        stormRadius = sr || 300;
+         // Fixed storm center between Factory (0,0) and District-2 (1200,0)
+         // Midpoint: (600, 0), radius 200
+         stormCenter = { x: 600, z: 0 };
+         stormRadius = 200;
       } else {
         stormCenter = null;
         stormRadius = 0;
@@ -552,10 +562,12 @@ async function processMessage(payload: EachMessagePayload): Promise<void> {
   let decisions: EnrichedDecision[] = [];
 
   try {
+    console.log(`[condense-transform] RAW on ${topic} [p${partition}:${kafkaMeta.offset}] — ${raw.slice(0, 200)}`);
     const json = JSON.parse(raw);
     const event_type = json.event_type;
 
     if (event_type === "TELEMETRY") {
+      console.log(`[condense-transform] TELEMETRY for drone ${json.drone_id} at (${json.x}, ${json.y}, ${json.z})`);
       const tel = json as DroneTelemetry;
       const drone = getOrCreateDrone(tel.drone_id, tel.drone_type);
       drone.x = tel.x;
@@ -570,21 +582,26 @@ async function processMessage(payload: EachMessagePayload): Promise<void> {
 
       const r1 = ruleBatteryHandoff(drone, kafkaMeta);
       const r2 = ruleAltitudeClimb(drone, kafkaMeta);
-      const r3 = ruleWeatherReroute(drone, kafkaMeta);
+      const r3 = ruleRainCircle(drone, kafkaMeta);
 
       [r1, r2, r3].forEach((d) => d && decisions.push(d));
 
       const active = Array.from(drones.values());
       decisions.push(...ruleSeparationHold(active, kafkaMeta));
+
+      console.log(`[condense-transform] TELEMETRY processed → ${decisions.length} decisions`);
     } else if (event_type === "COMMAND") {
-      const cmd = json as CommandEvent;
-      decisions = applyCommand(cmd, drones, kafkaMeta);
+      console.log(`[condense-transform] COMMAND: ${json.command} for drone=${json.drone_id}`);
+      decisions = applyCommand(json as CommandEvent, drones, kafkaMeta);
+
+      console.log(`[condense-transform] COMMAND processed → ${decisions.length} decisions`);
     }
 
     const latencyMs = nowMs() - startMs;
     for (const d of decisions) {
       d.transform_latency_ms = latencyMs;
       d.kafka_meta = kafkaMeta;
+      console.log(`[condense-transform] PUBLISH decision: action=${d.action} drone=${d.drone_id} reason=${d.reason} topic=${OUTPUT_TOPIC}`);
       await producer.send({
         topic: OUTPUT_TOPIC,
         messages: [

@@ -40,17 +40,24 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const client = createWSClient(
-      (msg) => {
-        if (msg.type === "INIT" || msg.type === "TELEMETRY") {
+      (msg: any) => {
+        switch (msg.type) {
+        case "INIT":
+        case "TELEMETRY":
           if (msg.drones) setDrones(msg.drones);
           if (typeof msg.rainActive === "boolean") setRainActive(msg.rainActive);
           if (msg.stormCell !== undefined) setStormCell(msg.stormCell ?? null);
           if (typeof msg.kafkaReady === "boolean") setKafkaReady(msg.kafkaReady);
-        } else if (msg.type === "DECISION" && msg.decision) {
-          setDecisions((prev) => [...prev.slice(-99), msg.decision!]);
-        } else if (msg.type === "REASSIGN_REJECTED") {
-          setReassignRejected({ reason: (msg as any).reason || "Unknown reason" });
+          break;
+        case "DECISION":
+          if (msg.decision) setDecisions((prev) => [...prev.slice(-99), msg.decision!]);
+          break;
+        case "REASSIGN_REJECTED":
+          setReassignRejected({ reason: msg.reason || "Unknown reason" });
           setTimeout(() => setReassignRejected(null), 5000);
+          break;
+        default:
+          break;
         }
       },
       (connected) => setWsConnected(connected),

@@ -1,7 +1,8 @@
 #!/bin/bash
 # ============================================================================
-# AeroPulse 3D — Unified Start Script
-# Spins up: Kafka (docker), Condense Transform, Web-Command Server, UI
+# AeroPulse 3D — Unified Start Script (Server-Side Only)
+# Assumes Docker + Kafka are already running (via ./reset / docker compose up -d)
+# Spins up: Condense Transform, Web-Command Server, UI
 # Usage: ./run
 # ============================================================================
 
@@ -12,31 +13,31 @@ cd "$PROJECT_DIR"
 
 echo "🚀 Starting AeroPulse 3D Full Pipeline..."
 
-# Check if Kafka is running
-if ! nc -z localhost 9092 2>/dev/null; then
-  echo "⚠️  Kafka not running on localhost:9092"
-  echo "   Start Kafka first: docker compose up -d"
-  exit 1
-fi
+# Clean up any stale AeroPulse processes first
+echo "🧹 Cleaning up stale processes..."
+pkill -f "tsx src/index.ts" 2>/dev/null || true
+pkill -f "npm run dev" 2>/dev/null || true
+pkill -f "vite" 2>/dev/null || true
+sleep 1
 
 # Terminal 1: Condense Transform
 echo "📡 Starting Condense Transform..."
-osascript -e 'tell app "Terminal" to do script "cd '"$PROJECT_DIR"'/packages/condense-transform && KAFKA_BROKERS=localhost:9092 npx tsx src/index.ts"' 2>/dev/null || \
-  (cd "$PROJECT_DIR/packages/condense-transform" && KAFKA_BROKERS=localhost:9092 npx tsx src/index.ts &)
+cd "$PROJECT_DIR/packages/condense-transform"
+KAFKA_BROKERS=localhost:9092 npx tsx src/index.ts &
 
 sleep 2
 
 # Terminal 2: Web-Command Server
 echo "🖥️  Starting Web-Command Server..."
-osascript -e 'tell app "Terminal" to do script "cd '"$PROJECT_DIR"'/packages/web-command && KAFKA_BROKERS=localhost:9092 npx tsx src/index.ts"' 2>/dev/null || \
-  (cd "$PROJECT_DIR/packages/web-command" && KAFKA_BROKERS=localhost:9092 npx tsx src/index.ts &)
+cd "$PROJECT_DIR/packages/web-command"
+KAFKA_BROKERS=localhost:9092 npx tsx src/index.ts &
 
 sleep 3
 
-# Terminal 3: UI
+# Terminal 3: UI (Vite)
 echo "🎨 Starting UI (Vite)..."
-osascript -e 'tell app "Terminal" to do script "cd '"$PROJECT_DIR"'/packages/web-command/src/ui && npm run dev"' 2>/dev/null || \
-  (cd "$PROJECT_DIR/packages/web-command/src/ui" && npm run dev &)
+cd "$PROJECT_DIR/packages/web-command/src/ui"
+npm run dev &
 
 sleep 5
 
@@ -47,3 +48,4 @@ echo "   Server:     http://localhost:3001"
 echo "   UI:         http://localhost:5173"
 echo ""
 echo "   To stop everything: ./abortrun"
+echo "   To full reset:      ./reset"

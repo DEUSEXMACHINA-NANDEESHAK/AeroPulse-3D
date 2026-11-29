@@ -1,0 +1,65 @@
+#!/bin/bash
+# ============================================================================
+# AeroPulse 3D — Full Reset Script
+# Safely and completely quits:
+#   - All AeroPulse processes (tsx, vite, node)
+#   - All Docker containers / daemon
+#   - All Kafka processes
+# Usage: ./reset
+# ============================================================================
+
+set -x
+
+PROJECT_DIR="/Users/Apple/Music/AeroPulse-3D"
+cd "$PROJECT_DIR"
+
+echo "🛑 Stopping AeroPulse 3D..."
+
+# Kill all tsx processes (transform + server)
+pkill -f "tsx" 2>/dev/null || true
+
+# Kill all vite processes (UI)
+pkill -f "vite" 2>/dev/null || true
+
+# Kill node processes related to web-command and condense-transform
+pkill -f "node.*web-command" 2>/dev/null || true
+pkill -f "node.*condense" 2>/dev/null || true
+
+# Kill node processes related to docker compose
+pkill -f "docker" 2>/dev/null || true
+
+# Free ports
+for port in 3001 5173 8080 9092; do
+  pid=$(lsof -ti :$port 2>/dev/null)
+  if [ -n "$pid" ]; then
+    kill -9 $pid 2>/dev/null || true
+  fi
+done
+
+sleep 1
+
+echo "🐳 Stopping Docker containers (if any)..."
+DOCKER_BIN=""
+for path in \
+  "/Applications/Docker.app/Contents/Resources/bin/docker" \
+  "/System/Volumes/Data/Applications/Docker.app/Contents/Resources/bin/docker" \
+  "/Applications/Docker.app/Contents/Resources/bin/docker" \
+  "/Volumes/Docker/Docker.app/Contents/Resources/bin/docker" \
+  "docker"; do
+  if [ -x "$path" ] 2>/dev/null; then
+    DOCKER_BIN="$path"
+    break
+  fi
+done
+
+if [ -n "$DOCKER_BIN" ]; then
+  $DOCKER_BIN compose -f "$PROJECT_DIR/docker-compose.yml" down --remove-orphans 2>/dev/null || true
+  # Try to stop docker daemon (best effort)
+  $DOCKER_BIN rm -f $(cd "$PROJECT_DIR" && $DOCKER_BIN compose -f docker-compose.yml ps -q) 2>/dev/null || true
+fi
+
+sleep 2
+
+echo "✅ Reset complete. All AeroPulse + Docker/Kafka processes stopped."
+echo "   You can now run: ./run   (server-side only)"
+echo "   Or: ./reset           (full cleanup)"

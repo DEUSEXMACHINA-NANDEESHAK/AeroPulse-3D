@@ -11,9 +11,9 @@ interface BuildingSpec {
 }
 
 export const SectorVolumes: React.FC = () => {
-  // Skyscrapers inside AURORA-SPIRE (-1300, 900)
+  // Skyscrapers inside HIGH-RISE (-700, 400)
   const skyscrapers = useMemo<BuildingSpec[]>(() => {
-    const center = SECTORS["AURORA-SPIRE"].center;
+    const center = SECTORS["HIGH-RISE"].center;
     const specs: BuildingSpec[] = [];
     const offsets = [
       [-160, -120, 55, 55, 128],
@@ -35,9 +35,9 @@ export const SectorVolumes: React.FC = () => {
     return specs;
   }, []);
 
-  // Industrial structures for IRONCLAD-MESA (0, -1700)
+  // Industrial structures for DISTRICT-1 (0, -1200)
   const mesaStructures = useMemo<BuildingSpec[]>(() => {
-    const center = SECTORS["IRONCLAD-MESA"].center;
+    const center = SECTORS["DISTRICT-1"].center;
     return [
       { x: center.x - 120, z: center.z + 80, w: 80, d: 60, h: 55 },
       { x: center.x + 100, z: center.z - 60, w: 100, d: 80, h: 42 },
@@ -48,15 +48,15 @@ export const SectorVolumes: React.FC = () => {
     ];
   }, []);
 
-  const secSkyport = SECTORS["SKYPORT-DELTA"];
-  const secAurora = SECTORS["AURORA-SPIRE"];
-  const secMesa = SECTORS["IRONCLAD-MESA"];
+  const secSkyport = SECTORS["DISTRICT-2"];
+  const secAurora = SECTORS["HIGH-RISE"];
+  const secMesa = SECTORS["DISTRICT-1"];
 
   return (
     <group>
       {/* Sector rings and discs */}
       {SECTOR_LIST.map((sector) => {
-        const isAurora = sector.id === "AURORA-SPIRE";
+        const isAurora = sector.id === "HIGH-RISE";
         const isFactory = sector.id === "FACTORY";
         return (
           <group key={sector.id} position={[sector.center.x, 0, sector.center.z]}>
@@ -75,7 +75,7 @@ export const SectorVolumes: React.FC = () => {
               <meshBasicMaterial color={sector.color} transparent opacity={0.88} />
             </Ring>
 
-            {/* Altitude floor ring for AURORA-SPIRE */}
+            {/* Altitude floor ring for HIGH-RISE */}
             {isAurora && (
               <>
                 <Ring
@@ -114,9 +114,9 @@ export const SectorVolumes: React.FC = () => {
                 }}
               >
                 {isFactory ? "⚙ FACTORY HUB" :
-                  sector.id === "IRONCLAD-MESA" ? "🏭 IRONCLAD MESA" :
-                  sector.id === "SKYPORT-DELTA" ? "✈ SKYPORT DELTA" :
-                  "🏙 AURORA SPIRE"}
+                  sector.id === "DISTRICT-1" ? "🏭 IRONCLAD MESA" :
+                  sector.id === "DISTRICT-2" ? "✈ SKYPORT DELTA" :
+                  sector.id === "HIGH-RISE" ? "🏙 AURORA SPIRE" : "🏙 High-Rise"}
               </div>
             </Html>
           </group>
@@ -239,7 +239,7 @@ export const SectorVolumes: React.FC = () => {
         </mesh>
       </group>
 
-      {/* ── AURORA-SPIRE altitude floor plane ── */}
+      {/* ── HIGH-RISE altitude floor plane ── */}
       <mesh
         position={[secAurora.center.x, HIGH_RISE_ALT_M, secAurora.center.z]}
         rotation={[-Math.PI / 2, 0, 0]}

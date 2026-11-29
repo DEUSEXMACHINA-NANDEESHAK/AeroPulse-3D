@@ -101,13 +101,15 @@ export type RuleTrigger =
   | "RELAY_DISPATCH"
   | "ALTITUDE_CLIMB"
   | "WEATHER_REROUTE"
+  | "RAIN_CIRCLE"
   | "SEPARATION_HOLD"
   | "OPERATOR_OVERRIDE"
   | "CASCADE_HANDOFF"
-  | "BATTERY_RESET";
+  | "BATTERY_RESET"
+  | "RESTRICTED_SWAY";
 
 // Delivery zone IDs
-export type DeliveryZone = "IRONCLAD-MESA" | "SKYPORT-DELTA" | "AURORA-SPIRE";
+export type DeliveryZone = "DISTRICT-1" | "DISTRICT-2" | "HIGH-RISE";
 
 /*-----------------------------------------------------------------------------
   Core event schemas
@@ -124,7 +126,7 @@ export interface Coord2D {
 }
 
 export interface Sector {
-  id: "FACTORY" | "IRONCLAD-MESA" | "SKYPORT-DELTA" | "AURORA-SPIRE";
+  id: "FACTORY" | "DISTRICT-1" | "DISTRICT-2" | "HIGH-RISE";
   name: string;
   color: string;
   center: Coord2D;
@@ -191,41 +193,41 @@ export interface EnrichedDecision {
   Sectors placed FAR APART so longest flight is ~15s at MAX_SPEED_MPS.
 
   Layout (top-down, z goes south):
-    AURORA-SPIRE   — NW at (-1300,  900) — High-rise luxury towers
+    HIGH-RISE      — NW at (-700, 400) — High-rise luxury towers
     FACTORY        — Centre at (0, 0)
-    SKYPORT-DELTA  — NE at (1200, -700) — Elevated aerial port
-    IRONCLAD-MESA  — South at (0, -1700) — Industrial mesa district
+    DISTRICT-2     — NE at (400, -400) — Elevated aerial port
+    DISTRICT-1     — South at (0, -1200) — Industrial mesa district
 -----------------------------------------------------------------------------*/
 export const SECTORS: Record<string, Sector> = {
   "FACTORY": {
     id: "FACTORY",
-    name: "Factory Hub",
+    name: "factory",
     color: "#22c55e",
     center: { x: 0, z: 0 },
-    radius: 220,
+    radius: 250,
   },
-  "IRONCLAD-MESA": {
-    id: "IRONCLAD-MESA",
-    name: "Ironclad Mesa",
+  "DISTRICT-1": {
+    id: "DISTRICT-1",
+    name: "district-1",
     color: "#f59e0b",
-    center: { x: 0, z: -1700 },
+    center: { x: 0, z: -1200 },
     radius: 350,
-    minBatteryPct: 30,
+    minBatteryPct: 80,
   },
-  "SKYPORT-DELTA": {
-    id: "SKYPORT-DELTA",
-    name: "Skyport Delta",
+  "DISTRICT-2": {
+    id: "DISTRICT-2",
+    name: "district-2",
     color: "#3b82f6",
-    center: { x: 1200, z: -700 },
+    center: { x: 1200, z: 0 },
     radius: 300,
     minBatteryPct: 0,
   },
-  "AURORA-SPIRE": {
-    id: "AURORA-SPIRE",
-    name: "Aurora Spire",
+  "HIGH-RISE": {
+    id: "HIGH-RISE",
+    name: "high rise apartment",
     color: "#8b5cf6",
-    center: { x: -1300, z: 900 },
-    radius: 380,
+    center: { x: -700, z: 400 },
+    radius: 400,
     altitudeFloor: HIGH_RISE_ALT_M,
     minBatteryPct: 50,
   },
