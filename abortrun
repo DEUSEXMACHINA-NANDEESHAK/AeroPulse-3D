@@ -1,0 +1,37 @@
+#!/bin/bash
+# ============================================================================
+# AeroPulse 3D — Stop Script
+# Kills all processes and frees all ports used by AeroPulse 3D
+# Usage: ./abortrun
+# ============================================================================
+
+PROJECT_DIR="/Users/Apple/Music/AeroPulse-3D"
+cd "$PROJECT_DIR"
+
+echo "🛑 Stopping AeroPulse 3D..."
+
+# Kill all tsx processes (transform + server)
+pkill -f "tsx" 2>/dev/null && echo "  ✓ Killed tsx processes" || echo "  - No tsx processes found"
+
+# Kill all vite processes (UI)
+pkill -f "vite" 2>/dev/null && echo "  ✓ Killed vite processes" || echo "  - No vite processes found"
+
+# Kill node processes related to web-command and condense-transform
+pkill -f "node.*web-command" 2>/dev/null && echo "  ✓ Killed web-command node processes" || true
+pkill -f "node.*condense" 2>/dev/null && echo "  ✓ Killed condense node processes" || true
+
+# Free ports
+for port in 3001 5173 8080 9092; do
+  pid=$(lsof -ti :$port 2>/dev/null)
+  if [ -n "$pid" ]; then
+    kill -9 $pid 2>/dev/null && echo "  ✓ Freed port $port" || echo "  - Could not free port $port"
+  fi
+done
+
+# Also kill any remaining node processes from this project
+pkill -f "AeroPulse-3D" 2>/dev/null && echo "  ✓ Killed remaining AeroPulse processes" || true
+
+sleep 1
+
+echo ""
+echo "✅ AeroPulse 3D stopped. All ports freed."

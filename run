@@ -1,0 +1,51 @@
+#!/bin/bash
+# ============================================================================
+# AeroPulse 3D — Unified Start Script (Server-Side Only)
+# Assumes Docker + Kafka are already running (via ./reset / docker compose up -d)
+# Spins up: Condense Transform, Web-Command Server, UI
+# Usage: ./run
+# ============================================================================
+
+set -e
+
+PROJECT_DIR="/Users/Apple/Music/AeroPulse-3D"
+cd "$PROJECT_DIR"
+
+echo "🚀 Starting AeroPulse 3D Full Pipeline..."
+
+# Clean up any stale AeroPulse processes first
+echo "🧹 Cleaning up stale processes..."
+pkill -f "tsx src/index.ts" 2>/dev/null || true
+pkill -f "npm run dev" 2>/dev/null || true
+pkill -f "vite" 2>/dev/null || true
+sleep 1
+
+# Terminal 1: Condense Transform
+echo "📡 Starting Condense Transform..."
+cd "$PROJECT_DIR/packages/condense-transform"
+KAFKA_BROKERS=localhost:9092 npx tsx src/index.ts &
+
+sleep 2
+
+# Terminal 2: Web-Command Server
+echo "🖥️  Starting Web-Command Server..."
+cd "$PROJECT_DIR/packages/web-command"
+KAFKA_BROKERS=localhost:9092 npx tsx src/index.ts &
+
+sleep 3
+
+# Terminal 3: UI (Vite)
+echo "🎨 Starting UI (Vite)..."
+cd "$PROJECT_DIR/packages/web-command/src/ui"
+npm run dev &
+
+sleep 5
+
+echo ""
+echo "✅ AeroPulse 3D is running!"
+echo "   Transform:  running"
+echo "   Server:     http://localhost:3001"
+echo "   UI:         http://localhost:5173"
+echo ""
+echo "   To stop everything: ./abortrun"
+echo "   To full reset:      ./reset"

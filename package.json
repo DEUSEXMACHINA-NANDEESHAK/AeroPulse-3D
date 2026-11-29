@@ -1,0 +1,23 @@
+{
+  "name": "aeropulse-3d",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AeroPulse 3D — Autonomous Drone Delivery & Airspace Orchestration for Configure 2026 (Condense × Kafka × React Three Fiber)",
+  "scripts": {
+    "install:all": "npm install && cd packages/shared && npm install && cd ../condense-transform && npm install && cd ../web-command && npm install && cd src/ui && npm install",
+    "build": "cd packages/shared && npx tsc && cd ../condense-transform && npm run build && cd ../web-command && npm run build",
+    "dev:server": "cd packages/web-command && npm run dev",
+    "dev:ui": "cd packages/web-command/src/ui && npm run dev",
+    "start": "cd packages/web-command && npm start",
+    "kafka:up": "docker compose up -d",
+    "kafka:down": "docker compose down",
+    "dev:transform": "cd packages/condense-transform && npm run dev"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "tsx": "^4.16.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
